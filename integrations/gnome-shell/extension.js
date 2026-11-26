@@ -31,9 +31,6 @@ const STARE_ISLAND_EVENTS = new Map([
   ["fail", "fail"],
   ["done", "done"],
 ]);
-// A face match plays its checkmark before the prompt goes away, but never
-// holds an unlock back for longer than this.
-const MAX_FINISH_DELAY_MS = 1500;
 
 const GAZE_DBUS_INTERFACE = `
 <node>
@@ -783,44 +780,6 @@ export default class GazeFaceAuthExtension extends Extension {
       } catch (e) {
         logError(e, "[stare] The island failed");
       }
-    };
-
-    this._pendingFinishes = new Map();
-
-    // Runs `run` once the island has finished drawing a face match.
-    const afterIslandSuccess = (key, run) => {
-      let wait = 0;
-      try {
-        wait = ext._island?.successRemaining() ?? 0;
-      } catch (e) {
-        logError(e, "[stare] The island failed");
-      }
-      const pending = ext._pendingFinishes.get(key);
-      if (pending) {
-        pending.runs.push(run);
-        return;
-      }
-      if (!(wait > 0)) {
-        run();
-        return;
-      }
-
-      const started = GLib.get_monotonic_time();
-      const check = () => {
-        let remaining = 0;
-        try {
-          remaining = ext._island?.successRemaining() ?? 0;
-        } catch (e) {}
-        const waited = (GLib.get_monotonic_time() - started) / 1000;
-        if (remaining > 0 && waited < MAX_FINISH_DELAY_MS)
-          return GLib.SOURCE_CONTINUE;
-        const { runs } = ext._pendingFinishes.get(key);
-        ext._pendingFinishes.delete(key);
-        for (const queued of runs) queued();
-        return GLib.SOURCE_REMOVE;
-      };
-      const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, check);
-      ext._pendingFinishes.set(key, { id, runs: [run] });
     };
 
     if (Gio.DBus.system) {
@@ -2241,11 +2200,6 @@ export default class GazeFaceAuthExtension extends Extension {
       "finish",
       (original) => {
         return function (...args) {
-          // Let a face match finish its checkmark before the prompt goes.
-          afterIslandSuccess(this, () => finishPrompt.apply(this, args));
-        };
-
-        function finishPrompt(...args) {
           const verifier = this._userVerifier;
           const queue = verifier?._messageQueue;
           // Once authenticated, unlock at once: hints, errors left over
@@ -2271,7 +2225,7 @@ export default class GazeFaceAuthExtension extends Extension {
             }
           }
           return original.apply(this, args);
-        }
+        };
       },
     );
 
@@ -2308,22 +2262,6 @@ export default class GazeFaceAuthExtension extends Extension {
   disable() {
     activeExtensionInstance = null;
     this._gazeEnableToken = null;
-    // A prompt waiting on the island must still finish: it may be an unlock.
-    if (this._pendingFinishes) {
-      const pending = [...this._pendingFinishes.values()];
-      this._pendingFinishes.clear();
-      for (const { id, runs } of pending) {
-        GLib.source_remove(id);
-        for (const run of runs) {
-          try {
-            run();
-          } catch (e) {
-            logError(e, "[stare] Failed to finish a prompt");
-          }
-        }
-      }
-      this._pendingFinishes = null;
-    }
     if (this._stareSignalId) {
       Gio.DBus.system?.signal_unsubscribe(this._stareSignalId);
       this._stareSignalId = 0;

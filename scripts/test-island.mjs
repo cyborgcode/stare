@@ -108,22 +108,6 @@ test('done turns a scan into a success and closes anything else', () => {
     assert.equal(closed.state, 'closed');
 });
 
-test('successRemaining counts down to the finished checkmark', () => {
-    const model = new IslandModel();
-    assert.equal(model.successRemaining(0), 0);
-    model.scan(0);
-    assert.equal(model.successRemaining(1), 0);
-    model.succeed(1);
-    assert.ok(Math.abs(model.successRemaining(1) - 67 / CLIP_FPS) < 1e-9);
-    assert.equal(model.frame(1 + 67 / CLIP_FPS).glyph.check, 1);
-    assert.equal(model.successRemaining(1 + 67 / CLIP_FPS), 0);
-
-    const reduced = new IslandModel();
-    reduced.reducedMotion = true;
-    reduced.succeed(0);
-    assert.equal(reduced.successRemaining(0), 0);
-});
-
 test('success is shown even if the scan was never announced', () => {
     const model = new IslandModel();
     model.succeed(0);

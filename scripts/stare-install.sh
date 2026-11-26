@@ -10,7 +10,9 @@
 #   scripts/stare-install.sh uninstall
 #   sudo scripts/stare-install.sh system    for the whole machine: also the
 #       GDM login screen, and sudo/su in a terminal (three optional pam_exec
-#       lines around Gaze in /etc/pam.d/common-auth, via pam-auth-update).
+#       lines around Gaze in /etc/pam.d/common-auth, via pam-auth-update),
+#       and Gaze's simultaneous mode so a typed password and the face scan
+#       race each other in terminals.
 #   sudo scripts/stare-install.sh system-uninstall
 set -eu
 
@@ -25,6 +27,8 @@ helper=/usr/local/libexec/stare-island-pam
 bus_policy=/etc/dbus-1/system.d/io.github.stare.Island.conf
 pam_configs=/usr/share/pam-configs
 common_auth=/etc/pam.d/common-auth
+# Set when the system install moved Gaze from sequential to simultaneous mode.
+switched_mode=/var/lib/stare/switched-to-simultaneous
 
 is_stare_extension() { grep -qs '"name": "Stare"' "$1/metadata.json"; }
 
@@ -106,8 +110,16 @@ system_install() {
     for profile in $pam_profiles; do
         install -m 0644 "$repo/packaging/stare/pam-configs/$profile" "$pam_configs/$profile"
     done
+    # Face and password at the same time in terminals too: whichever finishes
+    # first wins. Gaze's own simultaneous profile; only replaces sequential.
+    pam_changes="--enable $pam_profiles"
+    if grep -qs 'pam_gaze.so[[:space:]]*$' "$common_auth"; then
+        pam_changes="$pam_changes gaze-simultaneous --disable gaze"
+        mkdir -p "$(dirname "$switched_mode")"
+        touch "$switched_mode"
+    fi
     # pam-auth-update refuses, and changes nothing, if common-auth was edited by hand.
-    DEBIAN_FRONTEND=noninteractive pam-auth-update --enable $pam_profiles || true
+    DEBIAN_FRONTEND=noninteractive pam-auth-update $pam_changes || true
     if ! grep -qs stare-island-pam "$common_auth"; then
         echo "pam-auth-update did not add the terminal hooks to $common_auth, so sudo will not show the island." >&2
         echo "The rest of Stare is installed. Run 'sudo pam-auth-update' to see why." >&2
@@ -121,6 +133,7 @@ system_install() {
     fi
 
     echo "Stare is installed for every user, the login screen and sudo/su."
+    echo "Face and password now work at the same time everywhere: whichever is first unlocks."
     echo "Log out and back in (or reboot for the login screen) to load it."
     echo "The login screen only scans faces if it is turned on: gnome-extensions prefs $uuid"
 }
@@ -128,8 +141,13 @@ system_install() {
 system_uninstall() {
     require_root system-uninstall
     if command -v pam-auth-update >/dev/null 2>&1; then
-        DEBIAN_FRONTEND=noninteractive pam-auth-update --remove $pam_profiles || true
+        pam_changes="--remove $pam_profiles"
+        if [ -e "$switched_mode" ]; then
+            pam_changes="$pam_changes --enable gaze --disable gaze-simultaneous"
+        fi
+        DEBIAN_FRONTEND=noninteractive pam-auth-update $pam_changes || true
     fi
+    rm -f "$switched_mode"
     if grep -qs stare-island-pam "$common_auth"; then
         echo "$common_auth still runs stare-island-pam; run 'sudo pam-auth-update' to clean it up." >&2
         echo "Those lines are optional, so authentication keeps working without the helper." >&2

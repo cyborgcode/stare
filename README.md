@@ -45,10 +45,11 @@ applies as is. The settings window still calls itself Gaze.
 | `sudo` and `su` in a terminal | System install |
 | GDM login screen | System install, and face login turned on for GDM |
 
-On a face match the island draws its checkmark before the lock screen or login
-screen goes away, so the unlock waits about 0.7 s for it (never more than
-1.5 s). If the desktop's animations are turned off, nothing waits. A password
-always unlocks at once, even while the camera is still looking.
+Face and password always run at the same time, and whichever finishes first
+unlocks at once: the island never holds anything back, and a typed password
+cancels the face scan. On the lock screen, login screen and in password
+dialogs that is how GNOME works already; the system install also turns on
+Gaze's simultaneous mode for `sudo` and `su`.
 
 ## Install
 
@@ -86,7 +87,8 @@ This:
 
 - replaces the extension in `/usr/share/gnome-shell/extensions/gaze@gundulabs.com`, keeping Gaze's copy in `/var/lib/stare` so it can be put back;
 - adds three `optional pam_exec.so` lines around Gaze in `/etc/pam.d/common-auth`, through `pam-auth-update`, which run `/usr/local/libexec/stare-island-pam`;
-- installs a D-Bus policy so that only root can send the island's terminal events.
+- installs a D-Bus policy so that only root can send the island's terminal events;
+- switches Gaze from sequential to simultaneous mode (`pam_gaze.so simultaneous`), so in a terminal you can type the password while the camera looks. `system-uninstall` switches it back.
 
 The PAM lines are `optional` and the helper always exits 0 within a second, so
 they cannot change whether authentication succeeds. The helper only reports
@@ -95,7 +97,7 @@ started by the logged-in user. The resulting stack looks like this:
 
 ```
 auth  optional                    pam_exec.so ... stare-island-pam scan
-auth  [success=4 default=ignore]  pam_gaze.so
+auth  [success=4 default=ignore]  pam_gaze.so simultaneous
 auth  optional                    pam_exec.so ... stare-island-pam fail
 auth  [success=2 default=ignore]  pam_unix.so nullok try_first_pass
 auth  [success=1 default=ignore]  pam_sss.so use_first_pass

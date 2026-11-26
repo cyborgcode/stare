@@ -59,11 +59,6 @@ export class Island {
     this._drive("done");
   }
 
-  // Seconds until a success animation has drawn its checkmark.
-  successRemaining() {
-    return this._model.successRemaining(this._now());
-  }
-
   destroy() {
     this._timeline.stop();
     this._timeline = null;

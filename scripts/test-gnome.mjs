@@ -159,12 +159,7 @@ async function environment(version, options = {}) {
     const timers = new Map();
     const clock = {now: 0};
     let nextTimer = 100;
-    class Island {
-        successRemaining() {
-            if (options.islandThrows) throw new Error('island successRemaining failed');
-            return island.successRemaining ?? 0;
-        }
-    }
+    class Island {}
     for (const event of ['scan', 'succeed', 'fail', 'end', 'done', 'destroy']) {
         Island.prototype[event] = () => {
             island.push(event);
@@ -652,65 +647,17 @@ for (const version of versions) {
         } finally { env.extension.disable(); }
     });
 
-    test(`${version}: unlock waits for the checkmark, then completes`, async () => {
+    test(`${version}: a face match unlocks without waiting for the island`, async () => {
         const env = await environment(version);
         try {
             await begin(env);
+            pamInfo(env, 'gdm-face', 'GAZE_MSG_FACE_VERIFIED');
             env.verifier.clear = () => {};
-            env.island.successRemaining = 0.8;
             let unlocked = 0;
             env.prompt.finish(() => { unlocked++; });
-            assert.equal(unlocked, 0, 'held while the checkmark draws');
-            assert.equal(env.timers.size, 1);
-            const [[, poll]] = env.timers;
-            assert.equal(poll(), true, 'keeps polling');
-            env.island.successRemaining = 0;
-            assert.equal(poll(), false);
             assert.equal(unlocked, 1);
-            assert.equal(env.errors.length, 0, env.errors.map(String).join('\n'));
+            assert.equal(env.timers.size, 0);
         } finally { env.extension.disable(); }
-    });
-
-    test(`${version}: unlock is never held longer than 1.5 s`, async () => {
-        const env = await environment(version);
-        try {
-            await begin(env);
-            env.verifier.clear = () => {};
-            env.island.successRemaining = 5;
-            let unlocked = 0;
-            env.prompt.finish(() => { unlocked++; });
-            const [[, poll]] = env.timers;
-            env.clock.now = 1_499_000;
-            assert.equal(poll(), true);
-            env.clock.now = 1_501_000;
-            assert.equal(poll(), false);
-            assert.equal(unlocked, 1);
-        } finally { env.extension.disable(); }
-    });
-
-    test(`${version}: disabling completes a held unlock`, async () => {
-        const env = await environment(version);
-        await begin(env);
-        env.verifier.clear = () => {};
-        env.island.successRemaining = 0.8;
-        let unlocked = 0;
-        env.prompt.finish(() => { unlocked++; });
-        env.extension.disable();
-        assert.equal(unlocked, 1);
-        assert.equal(env.timers.size, 0);
-    });
-
-    test(`${version}: unlock is not held without a face match or when the island fails`, async () => {
-        for (const options of [{}, {islandThrows: true}]) {
-            const env = await environment(version, options);
-            try {
-                await begin(env);
-                env.verifier.clear = () => {};
-                let unlocked = 0;
-                env.prompt.finish(() => { unlocked++; });
-                assert.equal(unlocked, 1);
-            } finally { env.extension.disable(); }
-        }
     });
 
     test(`${version}: terminal prompts drive the island for this user only`, async () => {

@@ -153,7 +153,6 @@ const CHECK_PROGRESS = [
   [45, 0], [47, 0.044], [49, 0.14], [51, 0.285], [53, 0.441], [55, 0.599],
   [57, 0.734], [59, 0.84], [61, 0.916], [63, 0.965], [65, 0.992], [67, 1],
 ];
-const CHECK_DRAWN = 67; // frame where the checkmark is complete
 const CHECK_POINTS = [[159, 225], [203.5, 269.5], [281, 178.5]];
 const SHAKE_DX = [
   [48, 0], [55, 20], [62, -28], [68, 11], [76, -20], [79, -11], [82, -3],
@@ -336,14 +335,6 @@ export class IslandModel {
     this._update(now);
     if (this.state === "scanning") this._resolve(now, "success");
     else this.end(now);
-  }
-
-  // Seconds until the success clip has drawn its checkmark, 0 otherwise.
-  successRemaining(now) {
-    this._update(now);
-    if (this.state !== "success" || this.reducedMotion) return 0;
-    const drawn = this._resolveStart + CHECK_DRAWN / FPS;
-    return Math.max(0, drawn - now);
   }
 
   // The prompt went away. A resolve animation in flight still plays out.
