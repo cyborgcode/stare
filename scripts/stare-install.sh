@@ -6,25 +6,26 @@
 #
 #   scripts/stare-install.sh [install]      for your user: the GNOME Shell
 #       extension (it shadows Gaze's copy, which shares its UUID), the app
-#       icon and the launcher name. Lock screen and password dialogs.
+#       icon and the launcher name.
 #   scripts/stare-install.sh uninstall
-#   sudo scripts/stare-install.sh system    for the whole machine: also the
-#       GDM login screen, and sudo/su in a terminal (three optional pam_exec
-#       lines around Gaze in /etc/pam.d/common-auth, via pam-auth-update),
-#       and Gaze's simultaneous mode so a typed password and the face scan
-#       race each other in terminals.
+#   sudo scripts/stare-install.sh system    for the whole machine: the
+#       extension for every user and the GDM login screen, and Gaze's
+#       simultaneous mode so a typed password and the face scan race each
+#       other in terminals (sudo, su).
 #   sudo scripts/stare-install.sh system-uninstall
 set -eu
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 uuid=gaze@gundulabs.com
-gnome_files="extension.js island.js islandDrawing.js metadata.json prefs.js"
-pam_profiles="stare-island-begin stare-island-fail stare-island-done"
+gnome_files="extension.js metadata.json prefs.js"
+# Left by earlier Stare versions, which drew an island over the screen.
+old_gnome_files="island.js islandDrawing.js"
+old_pam_profiles="stare-island-begin stare-island-fail stare-island-done"
 
 system_extension=/usr/share/gnome-shell/extensions/$uuid
 backup=/var/lib/stare/gaze-extension
-helper=/usr/local/libexec/stare-island-pam
-bus_policy=/etc/dbus-1/system.d/io.github.stare.Island.conf
+old_helper=/usr/local/libexec/stare-island-pam
+old_bus_policy=/etc/dbus-1/system.d/io.github.stare.Island.conf
 pam_configs=/usr/share/pam-configs
 common_auth=/etc/pam.d/common-auth
 # Set when the system install moved Gaze from sequential to simultaneous mode.
@@ -37,6 +38,7 @@ copy_extension() {
     for file in $gnome_files; do
         install -m 0644 "$repo/integrations/gnome-shell/$file" "$1/$file"
     done
+    for file in $old_gnome_files; do rm -f "$1/$file"; done
 }
 
 user_install() {
@@ -86,6 +88,12 @@ require_root() {
     fi
 }
 
+# Takes out the terminal island hooks an earlier Stare version added.
+remove_old_island_hooks() {
+    for profile in $old_pam_profiles; do rm -f "$pam_configs/$profile"; done
+    rm -f "$old_helper" "$old_bus_policy"
+}
+
 system_install() {
     require_root system
     if [ ! -f "$system_extension/metadata.json" ]; then
@@ -93,7 +101,7 @@ system_install() {
         exit 1
     fi
     if ! command -v pam-auth-update >/dev/null 2>&1; then
-        echo "pam-auth-update is missing: terminal support needs Debian or Ubuntu's PAM tooling." >&2
+        echo "pam-auth-update is missing: simultaneous mode needs Debian or Ubuntu's PAM tooling." >&2
         exit 1
     fi
 
@@ -102,26 +110,23 @@ system_install() {
         rm -rf "$backup"
         mkdir -p "$backup"
         cp -a "$system_extension/." "$backup/"
+        for file in $old_gnome_files; do rm -f "$backup/$file"; done
     fi
     copy_extension "$system_extension"
 
-    install -D -m 0755 "$repo/packaging/stare/stare-island-pam" "$helper"
-    install -D -m 0644 "$repo/packaging/stare/io.github.stare.Island.conf" "$bus_policy"
-    for profile in $pam_profiles; do
-        install -m 0644 "$repo/packaging/stare/pam-configs/$profile" "$pam_configs/$profile"
-    done
     # Face and password at the same time in terminals too: whichever finishes
     # first wins. Gaze's own simultaneous profile; only replaces sequential.
-    pam_changes="--enable $pam_profiles"
+    pam_changes="--remove $old_pam_profiles"
     if grep -qs 'pam_gaze.so[[:space:]]*$' "$common_auth"; then
-        pam_changes="$pam_changes gaze-simultaneous --disable gaze"
+        pam_changes="$pam_changes --enable gaze-simultaneous --disable gaze"
         mkdir -p "$(dirname "$switched_mode")"
         touch "$switched_mode"
     fi
     # pam-auth-update refuses, and changes nothing, if common-auth was edited by hand.
     DEBIAN_FRONTEND=noninteractive pam-auth-update $pam_changes || true
-    if ! grep -qs stare-island-pam "$common_auth"; then
-        echo "pam-auth-update did not add the terminal hooks to $common_auth, so sudo will not show the island." >&2
+    remove_old_island_hooks
+    if ! grep -qs 'pam_gaze.so simultaneous' "$common_auth"; then
+        echo "pam-auth-update did not switch $common_auth to simultaneous mode, so sudo still asks for your face first." >&2
         echo "The rest of Stare is installed. Run 'sudo pam-auth-update' to see why." >&2
     fi
 
@@ -132,31 +137,29 @@ system_install() {
         if is_stare_extension "$user_extension"; then rm -r "$user_extension"; fi
     fi
 
-    echo "Stare is installed for every user, the login screen and sudo/su."
+    echo "Stare is installed for every user and the login screen."
     echo "Face and password now work at the same time everywhere: whichever is first unlocks."
     echo "Log out and back in (or reboot for the login screen) to load it."
-    echo "The login screen only scans faces if it is turned on: gnome-extensions prefs $uuid"
 }
 
 system_uninstall() {
     require_root system-uninstall
     if command -v pam-auth-update >/dev/null 2>&1; then
-        pam_changes="--remove $pam_profiles"
+        pam_changes="--remove $old_pam_profiles"
         if [ -e "$switched_mode" ]; then
             pam_changes="$pam_changes --enable gaze --disable gaze-simultaneous"
         fi
         DEBIAN_FRONTEND=noninteractive pam-auth-update $pam_changes || true
     fi
     rm -f "$switched_mode"
+    remove_old_island_hooks
     if grep -qs stare-island-pam "$common_auth"; then
         echo "$common_auth still runs stare-island-pam; run 'sudo pam-auth-update' to clean it up." >&2
         echo "Those lines are optional, so authentication keeps working without the helper." >&2
     fi
-    for profile in $pam_profiles; do rm -f "$pam_configs/$profile"; done
-    rm -f "$helper" "$bus_policy"
 
     if [ -f "$backup/metadata.json" ] && is_stare_extension "$system_extension"; then
-        for file in $gnome_files; do rm -f "$system_extension/$file"; done
+        for file in $gnome_files $old_gnome_files; do rm -f "$system_extension/$file"; done
         cp -a "$backup/." "$system_extension/"
         rm -rf "$backup"
     fi
