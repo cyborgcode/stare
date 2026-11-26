@@ -1,6 +1,6 @@
 {
     "name": "Stare",
-    "description": "Gaze face authentication with a dynamic island",
+    "description": "Gaze face authentication: face or password, whichever is first",
     "uuid": "gaze@gundulabs.com",
     "shell-version": [
         "51",

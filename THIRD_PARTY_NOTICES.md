@@ -1,11 +1,6 @@
-Stare's dynamic-island overlay (integrations/gnome-shell/island.js and
-integrations/gnome-shell/islandDrawing.js) and its app icon
-(packaging/gui/com.gundulabs.Gaze.svg, docs/public/favicon.svg) recreate the
-visual design of Glance (https://github.com/jonnyoo/glance): the pill geometry
-and timings, the face glyph, and the scan, success and failure animations. No
-Glance source code is included; the design was redrawn for GNOME Shell and
-recoloured. The original MIT notice follows. Stare's modifications are
-GPL-3.0-or-later.
+Stare's app icon (packaging/gui/com.gundulabs.Gaze.svg, docs/public/favicon.svg)
+recolours the face glyph of Glance (https://github.com/jonnyoo/glance). The
+original MIT notice follows. Stare's modifications are GPL-3.0-or-later.
 
 MIT License
 
